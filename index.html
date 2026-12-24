@@ -2390,19 +2390,22 @@ frame();
           message,
           fps: fpsMatch ? Number(fpsMatch[1]) : "N/A",
           platform: window.pywebview ? "Novaverse.exe (Desktop)" : "Web Browser"
-        })
+             })
       });
-      const data = await res.json();
-      if (data.ok) {
-        fbStatus.textContent = "✅ Sent! GitHub Issue #" + data.issueNumber;
+      const raw = await res.json().catch(() => ({}));
+      const data = Array.isArray(raw) ? raw[0] : raw;
+      const issueNum = data?.number || data?.issueNumber;
+      if (res.ok && !data?.error) {
+        fbStatus.textContent = issueNum ? "✅ Sent! GitHub Issue #" + issueNum : "✅ Sent to Developer!";
         document.getElementById("nv-fb-msg").value = "";
       } else {
-        fbStatus.textContent = "⚠️ " + (data.error || "Could not send.");
+        fbStatus.textContent = "⚠️ " + (data?.error || "Could not send.");
       }
     } catch (err) {
       fbStatus.textContent = "❌ Offline or webhook unreachable.";
     }
   };
+
 </script>
 
 </body></html>
