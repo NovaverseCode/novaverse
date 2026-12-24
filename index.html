@@ -183,6 +183,7 @@ canvas{display:block}
 <button id="tb-races" class="tb-btn" style="display:none" title="Race Selection (B)">🏁 Races</button>
 <button id="tb-menu" class="tb-btn" title="Return to Menu (M)">🏠 Menu</button>
 <button id="mp-btn" title="Multiplayer sign in and see players">👥 Multiplayer</button>
+<button id="nv-fb-toggle" class="tb-btn" title="Report a Bug or Idea">🐞 Report</button>
 </div>
 <div id="terminal" role="dialog" aria-modal="true" aria-labelledby="term-title"><section class="term-window"><header class="term-header"><span id="term-title">NOVAVERSE / TERMINAL</span><button id="term-close" type="button" aria-label="Close terminal">ESC / CLOSE</button></header><div id="term-keyrow"><input id="term-key" type="password" placeholder="Paste Gemini API key here..." autocomplete="off" spellcheck="false"><button id="term-key-save" type="button">Save Key</button><span id="term-key-status"></span></div><div id="term-log" role="log" aria-live="polite"></div><form id="term-form" autocomplete="off"><span id="term-prompt" aria-hidden="true">&gt;</span><input id="term-input" aria-label="Terminal command" maxlength="1000" autocomplete="off" spellcheck="false" autocapitalize="off"><button id="term-send" type="submit">ENTER</button></form><footer class="term-footer">/help commands &nbsp; | &nbsp; TAB complete &nbsp; | &nbsp; UP / DOWN history &nbsp; | &nbsp; game paused while open</footer></section></div>
 <div id="q" style="display: none;"></div>
@@ -2343,4 +2344,65 @@ frame();
   </div>
 </div>
 <div id="fullmap"><button class="fm-close" type="button" onclick="closeFullMap()">ESC / CLOSE</button><div class="fm-title">WORLD MAP - click to teleport</div><canvas id="fullmap-canvas" aria-label="World map click to teleport"></canvas><div class="fm-hint">Click anywhere on the map to teleport. Zoom keys: + / - (atlas). Press T or Esc to close.</div></div>
+  <!-- NOVAVERSE COMPLAINT & FEEDBACK WIDGET -->
+<div id="nv-fb-box" style="display:none;position:fixed;right:16px;top:46px;width:min(300px,90vw);background:rgba(8,14,22,.95);backdrop-filter:blur(8px);border:1px solid rgba(0,229,255,.45);border-radius:12px;padding:14px;color:#fff;z-index:35;box-shadow:0 12px 30px rgba(0,0,0,.7);font:13px system-ui,sans-serif">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+    <strong style="color:#8cefff;letter-spacing:.05em">🐞 REPORT BUG / IDEA</strong>
+    <button id="nv-fb-close" type="button" style="background:none;border:none;color:#9fd3e6;cursor:pointer;font-weight:bold">✕</button>
+  </div>
+  <select id="nv-fb-type" style="width:100%;padding:7px;margin-bottom:8px;background:#0e1a28;color:#fff;border:1px solid rgba(0,229,255,.3);border-radius:6px">
+    <option value="bug">🐞 Bug / Glitch</option>
+    <option value="performance">⚡ Lag / FPS Drop</option>
+    <option value="feature">🚗 New Car / Map Idea</option>
+  </select>
+  <textarea id="nv-fb-msg" rows="3" placeholder="Describe what happened..." style="width:100%;box-sizing:border-box;padding:8px;background:#0e1a28;color:#fff;border:1px solid rgba(0,229,255,.3);border-radius:6px;resize:none;font:inherit"></textarea>
+  <button id="nv-fb-send" type="button" style="margin-top:8px;width:100%;background:linear-gradient(180deg,#7af2ff,#29d3ff);color:#041019;font-weight:700;border:none;padding:8px;border-radius:8px;cursor:pointer">Send to Developer</button>
+  <div id="nv-fb-status" style="font-size:12px;margin-top:6px;color:#9fd3e6"></div>
+</div>
+
+<script>
+  const N8N_WEBHOOK_URL = "https://n8n.hugaplant.com/webhook/novaverse-feedback";
+  const fbToggle = document.getElementById("nv-fb-toggle");
+  const fbBox = document.getElementById("nv-fb-box");
+  const fbClose = document.getElementById("nv-fb-close");
+  const fbSend = document.getElementById("nv-fb-send");
+  const fbStatus = document.getElementById("nv-fb-status");
+
+  fbToggle.onclick = () => { fbBox.style.display = fbBox.style.display === "none" ? "block" : "none"; };
+  fbClose.onclick = () => { fbBox.style.display = "none"; };
+
+  fbSend.onclick = async () => {
+    const message = document.getElementById("nv-fb-msg").value.trim();
+    const type = document.getElementById("nv-fb-type").value;
+    const hudText = document.getElementById("h")?.textContent || "";
+    const fpsMatch = hudText.match(/(\d+)\s*fps/i);
+    if (message.length < 6) {
+      fbStatus.textContent = "Please write at least 6 characters.";
+      return;
+    }
+    fbStatus.textContent = "Sending...";
+    try {
+      const res = await fetch(N8N_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type,
+          message,
+          fps: fpsMatch ? Number(fpsMatch[1]) : "N/A",
+          platform: window.pywebview ? "Novaverse.exe (Desktop)" : "Web Browser"
+        })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        fbStatus.textContent = "✅ Sent! GitHub Issue #" + data.issueNumber;
+        document.getElementById("nv-fb-msg").value = "";
+      } else {
+        fbStatus.textContent = "⚠️ " + (data.error || "Could not send.");
+      }
+    } catch (err) {
+      fbStatus.textContent = "❌ Offline or webhook unreachable.";
+    }
+  };
+</script>
+
 </body></html>
