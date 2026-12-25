@@ -2407,5 +2407,101 @@ frame();
   };
 
 </script>
+<!-- NOVAVERSE AI WORLD ARCHITECT & CHAOS MUTATOR -->
+<script>
+  const ARCHITECT_WEBHOOK_URL = "https://n8n.hugaplant.com/webhook/novaverse-architect";
+  const ARCH = {
+    objs:,
+    loops:,
+    add(obj) { S.add(obj); this.objs.push(obj); return obj; },
+    loop(fn) { this.loops.push(fn); },
+    reset() {
+      this.objs.forEach(o => { try { S.remove(o); } catch (e) {} });
+      this.objs =;
+      this.loops =;
+      if (PC) applyUp(PC);
+      msg("World Architect reset: all custom builds & physics cleared!");
+    }
+  };
+
+  (function archTick() {
+    requestAnimationFrame(archTick);
+    if (TERM.open || FULLMAP.open || !ARCH.loops.length) return;
+    const t = performance.now() * 0.001;
+    for (let i = ARCH.loops.length - 1; i >= 0; i--) {
+      try { ARCH.loops[i](0.016, t); } catch (e) { ARCH.loops.splice(i, 1); }
+    }
+  })();
+
+  const _origTermSubmit = termSubmit;
+  termSubmit = async function () {
+    const raw = termInput.value.trim();
+    if (!raw || TERM.busy || TERM.secret) return _origTermSubmit();
+    const lower = raw.toLowerCase();
+
+    if (lower === "/resetworld" || lower === "/clearworld") {
+      termInput.value = "";
+      termPrint("> " + raw, "command");
+      ARCH.reset();
+      termPrint("Cleared all AI-built objects and restored normal physics.");
+      return;
+    }
+
+    const isArch = /^\/(build|arch|chaos|create|mutate)\b/i.test(raw) || raw.startsWith("!");
+    if (!isArch) return _origTermSubmit();
+
+    const prompt = raw.replace(/^\/(build|arch|chaos|create|mutate)\s*/i, "").replace(/^!\s*/, "").trim();
+    if (!prompt) {
+      termInput.value = "";
+      termPrint("Usage: /build <anything you imagine>  or  !<anything>  |  /resetworld to undo", "muted");
+      return;
+    }
+
+    termInput.value = "";
+    TERM.history.push(raw);
+    TERM.cursor = TERM.history.length;
+    termPrint("> " + raw, "command");
+    termPrint("Architect AI is generating live 3D code...", "muted");
+    TERM.busy = true;
+    termInput.disabled = true;
+    termSend.disabled = true;
+
+    try {
+      const o = BOAT.on ? BOAT : (MD.m === "car" && PC ? PC : ps);
+      const heading = (MD.m === "car" && PC) ? PC.h : (ps.yaw + Math.PI);
+      const res = await fetch(ARCHITECT_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          mode: BOAT.on ? "boat" : MD.m,
+          x: Math.round(o.x),
+          y: Math.round(o.y || 0),
+          z: Math.round(o.z),
+          h: Number(heading.toFixed(2)),
+          fx: Number(Math.sin(heading).toFixed(3)),
+          fz: Number(Math.cos(heading).toFixed(3))
+        })
+      });
+      const rawJson = await res.json().catch(() => ({}));
+      const data = Array.isArray(rawJson) ? rawJson : rawJson;
+      let code = (data.text || data.output || data.code || "").trim();
+      code = code.replace(/^```(?:javascript|js)?\s*/i, "").replace(/\s*```$/i, "").trim();
+      if (!code) throw new Error("Architect returned empty code.");
+
+      const run = new Function("S", "T", "H", "GH", "SF", "spEnemy", "cars", "PC", "ps", "WU", "ARCH", "msg", code);
+      run(S, T, H, GH, SF, spEnemy, cars, PC, ps, WU, ARCH, msg);
+      termPrint("✅ Executed live in Novaverse! Type /resetworld anytime to undo.");
+      R.render(S, C);
+    } catch (err) {
+      termPrint("Architect error: " + err.message, "error");
+    } finally {
+      TERM.busy = false;
+      termInput.disabled = false;
+      termSend.disabled = false;
+      termInput.focus();
+    }
+  };
+</script>
 
 </body></html>
