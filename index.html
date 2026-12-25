@@ -2011,10 +2011,23 @@ if(iA.instanceColor)iA.instanceColor.needsUpdate=true;if(iB.instanceColor)iB.ins
 
 
 
-const TERM={open:false,busy:false,history:[],cursor:0,draft:''};
+const TERM={open:false,busy:false,history:new Array(),cursor:0,draft:''};
 const termEl=$('terminal'),termLog=$('term-log'),termInput=$('term-input'),termSend=$('term-send');
-const ARCHITECT_WEBHOOK_URL='https://n8n.' + 'https://n8n.hugaplant.com/webhook/novaverse-architect';
+const ARCHITECT_WEBHOOK_URL='https://n8n.' + 'hugaplant.com';
 const ARCH={
+  objs:new Array(),
+  loops:new Array(),
+  add(obj){S.add(obj);this.objs.push(obj);return obj},
+  loop(fn){this.loops.push(fn)},
+  reset(){
+    this.objs.forEach(o=>{try{S.remove(o)}catch(e){}});
+    this.objs.length=0;
+    this.loops.length=0;
+    if(PC)applyUp(PC);
+    msg('World Architect reset: all custom builds & physics cleared!');
+  }
+};
+
   objs:[],
   loops:[],
   add(obj){S.add(obj);this.objs.push(obj);return obj},
