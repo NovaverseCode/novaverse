@@ -2011,140 +2011,132 @@ if(iA.instanceColor)iA.instanceColor.needsUpdate=true;if(iB.instanceColor)iB.ins
 
 
 
-const TERM={open:false,busy:false,secret:false,history:[],cursor:0,draft:'',seq:0,controller:null,key:localStorage.getItem('novaverse_gemini_key')||''};
+const TERM={open:false,busy:false,history:[],cursor:0,draft:''};
 const termEl=$('terminal'),termLog=$('term-log'),termInput=$('term-input'),termSend=$('term-send');
-const termKeyInput=$('term-key'),termKeySave=$('term-key-save'),termKeyStatus=$('term-key-status');
-function termKeyRefresh(){const k=termGeminiKey();if(termKeyStatus)termKeyStatus.textContent=k?'Key: ready':'Key: missing';if(termKeyInput&&!termKeyInput.value&&TERM.key)termKeyInput.value=TERM.key}
-function termSaveKey(v){const k=(v||'').trim();if(!k){termPrint('Enter a Gemini API key first.','error');return false}TERM.key=k;localStorage.setItem('novaverse_gemini_key',k);termKeyRefresh();termPrint('Gemini key saved locally. AI mode and natural-language commands are ready.');return true}
-// FILL THIS IN: paste your Gemini API key below, or use /connect inside the in-game terminal.
-const TERM_GEMINI_KEY='';
-const TERM_GEMINI_MODEL='gemini-3.5-flash';
-const TERM_GEMINI_FALLBACK='gemini-2.5-flash';
-const termGeminiKey=()=>TERM_GEMINI_KEY||TERM.key||'';
+const ARCHITECT_WEBHOOK_URL='https://n8n.' + 'https://n8n.hugaplant.com/webhook/novaverse-architect';
+const ARCH={
+  objs:[],
+  loops:[],
+  add(obj){S.add(obj);this.objs.push(obj);return obj},
+  loop(fn){this.loops.push(fn)},
+  reset(){
+    this.objs.forEach(o=>{try{S.remove(o)}catch(e){}});
+    this.objs.length=0;
+    this.loops.length=0;
+    if(PC)applyUp(PC);
+    msg('World Architect reset: all custom builds & physics cleared!');
+  }
+};
+(function archTick(){
+  requestAnimationFrame(archTick);
+  if(TERM.open||FULLMAP.open||!ARCH.loops.length)return;
+  const t=performance.now()*.001;
+  for(let i=ARCH.loops.length-1;i>=0;i--){
+    try{ARCH.loops[i](.016,t)}catch(e){ARCH.loops.splice(i,1)}
+  }
+})();
+
 const termDestinations=()=>({random:null,island1:ISL[0],island2:ISL[1],island3:ISL[2],city:[CX-34,CZ],spawn:rs,waterfall:[WPX.x,WPX.z],facility:FP,monolith:MP,summit:peak,...Object.fromEntries(CONT.map(c=>[c[7].toLowerCase(),[c[0],c[1]]]))});
-const termCompletions=['/help','/connect','/disconnect','/clear','/status','/teleport.random','/teleport.island1','/teleport.island2','/teleport.island3','/teleport.city','/teleport.spawn','/teleport.waterfall','/teleport.embercrest','/teleport.frostholm','/teleport.verdania','/teleport.sandrift','/heal','/weather rain','/weather clear','/weather sunset','/weather aurora','/time 12','/spawn wolf 3','/spawn drone 2','/slay all 50','/autoslay on 25','/autoslay off','/speed on','/speed off','/fly on','/fly off','/vehicle 0'];
+const termCompletions=['/help','/clear','/resetworld','/status','/teleport.random','/teleport.island1','/teleport.island2','/teleport.island3','/teleport.city','/teleport.spawn','/teleport.waterfall','/teleport.embercrest','/teleport.frostholm','/teleport.verdania','/teleport.sandrift','/heal','/weather rain','/weather clear','/weather sunset','/weather aurora','/time 12','/spawn wolf 3','/spawn drone 2','/slay all 50','/autoslay on 25','/autoslay off','/speed on','/speed off','/fly on','/fly off','/vehicle 0'];
 function termPrint(text,kind=''){const line=document.createElement('div');line.className='term-line '+kind;line.textContent=String(text);termLog.appendChild(line);while(termLog.children.length>180)termLog.firstChild.remove();termLog.scrollTop=termLog.scrollHeight}
 function terminalOpen(prefill=''){
-TERM.open=true;PN.style.display='none';ov.style.display='none';drag=false;Object.keys(K).forEach(k=>K[k]=false);document.exitPointerLock();termEl.classList.add('open');
-termKeyRefresh();if(!termLog.children.length){termPrint('Type /help for commands, or describe a game change.','muted');termPrint(termGeminiKey()?'Gemini ready. Try: teleport.random or "make it midnight and rain".':'Paste your Gemini API key above, or use /connect, to enable AI mode and natural-language commands.','muted')}
-if(prefill)termInput.value=prefill;termInput.focus();
+  TERM.open=true;PN.style.display='none';ov.style.display='none';drag=false;Object.keys(K).forEach(k=>K[k]=false);document.exitPointerLock();termEl.classList.add('open');
+  const kr=$('term-keyrow');if(kr)kr.style.display='none';
+  if(!termLog.children.length){termPrint('NOVAVERSE WORLD ARCHITECT READY','muted');termPrint('Type anything to build 3D structures or mutate physics live! Type /help for commands or /resetworld to undo.','muted')}
+  if(prefill)termInput.value=prefill;termInput.focus();
 }
 function terminalClose(){
-TERM.open=false;TERM.seq++;if(TERM.controller)TERM.controller.abort();if(TERM.busy)termPrint('Canceled.','muted');TERM.busy=false;TERM.secret=false;termInput.type='text';termInput.maxLength=1000;termInput.value='';termInput.disabled=false;termSend.disabled=false;$('term-prompt').textContent='>';termEl.classList.remove('open');Object.keys(K).forEach(k=>K[k]=false);
-if(MD.m=='walk')try{const p=R.domElement.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}
-}
-async function termGemini(text,signal){
-const key=termGeminiKey();if(!key)throw new Error('Gemini API key missing. Use /connect or fill TERM_GEMINI_KEY in index.html.');
-const ctx={mode:BOAT.on?'boat':MD.m,position:{x:Math.round(ps.x),z:Math.round(ps.z)},health:Math.ceil(hp),maxHealth:hpM(),weather:W_NAMES[WEATHER],hour:Math.round((tod*24+6)%24),raceActive:!!RC.on,autoslay:{enabled:ASW.on,range:ASW.range},vehicles:CT.map((c,i)=>({index:i,name:c.n})),destinations:Object.keys(termDestinations()).filter(k=>k!='random')};
-const prompt=`You are the command interpreter for NOVAVERSE, a browser game. Convert the player's terminal input into game actions. Return ONLY valid JSON with this exact shape:\n{"actions":[...],"message":"short optional message"}\n\nAllowed actions (max 5 total):\n- {"type":"teleport","destination":"<one of: ${[...ctx.destinations,'random'].join(', ')}>"}\n- {"type":"heal"}\n- {"type":"weather","preset":"clear|sunset|rain|aurora"}\n- {"type":"time","hour":<0-24 number>}\n- {"type":"spawn","enemy":"<wolf|drone|shark|...valid enemy key>","count":<1-10 int>,"distance":<5-80 number>}\n- {"type":"slay","enemy":"all|<enemy key>","radius":<5-150 number>}\n- {"type":"autoslay","enabled":<boolean>,"range":<5-100 number>}\n- {"type":"speed","enabled":<boolean>}\n- {"type":"fly","enabled":<boolean>}\n- {"type":"vehicle","index":<0-${CT.length-1} int>}\n\nRules:\n- Only use supported actions and valid values.\n- For "teleport.random" or random teleport requests, use destination "random".\n- If the request is unclear or unsupported, return {"actions":[],"message":"Explain briefly what is possible."}\n- No markdown, no code fences, no extra keys.\n\nCurrent game context:\n${JSON.stringify(ctx)}\n\nPlayer input:\n${text}`;
-const models=[TERM_GEMINI_MODEL,TERM_GEMINI_FALLBACK].filter((m,i,a)=>m&&a.indexOf(m)==i);
-let response,data,lastErr='';
-for(let i=0;i<models.length;i++){
-  const model=models[i];
-  try{response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.2,responseMimeType:'application/json'}}),signal})}catch(e){if(signal.aborted)throw new Error('Canceled.');lastErr='Gemini request failed. Check your internet connection and API key.';response=null;data=null;continue}
-  try{data=await response.json()}catch(e){lastErr='Invalid Gemini response. No changes applied.';response=null;data=null;continue}
-  if(response.ok)break;
-  lastErr=(data?.error?.message||'Gemini request failed.')+' No changes applied.';
-  if(i<models.length-1){termPrint('Model '+model+' failed, trying '+models[i+1]+'...','muted');response=null;data=null;continue}
-}
-if(!response||!response.ok)throw new Error(lastErr||'Gemini request failed. No changes applied.');
-const raw=data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
-let plan;try{plan=JSON.parse(raw.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch(e){throw new Error('Gemini returned invalid JSON. No changes applied.')}
-return plan;
-}
-function termValidate(a){
-if(!a||typeof a!='object'||Array.isArray(a))throw new Error('Invalid action.');
-const keys={teleport:['destination'],heal:[],weather:['preset'],time:['hour'],spawn:['enemy','count','distance'],slay:['enemy','radius'],autoslay:['enabled','range'],speed:['enabled'],fly:['enabled'],vehicle:['index']};
-if(!Object.hasOwn(keys,a.type)||Object.keys(a).some(k=>k!='type'&&!keys[a.type].includes(k))||keys[a.type].some(k=>!Object.hasOwn(a,k)))throw new Error('Unsupported action. No changes applied.');
-const number=(v,lo,hi,integer=false)=>typeof v=='number'&&Number.isFinite(v)&&v>=lo&&v<=hi&&(!integer||Number.isInteger(v));
-const enemy=k=>Object.hasOwn(TY,k);
-const valid=a.type=='teleport'?typeof a.destination=='string'&&Object.hasOwn(termDestinations(),a.destination):a.type=='weather'?['clear','sunset','rain','aurora'].includes(a.preset):a.type=='time'?number(a.hour,0,24):a.type=='spawn'?enemy(a.enemy)&&number(a.count,1,10,true)&&number(a.distance,5,80):a.type=='slay'?(a.enemy=='all'||enemy(a.enemy))&&number(a.radius,5,150):a.type=='autoslay'?typeof a.enabled=='boolean'&&number(a.range,5,100):a.type=='speed'||a.type=='fly'?typeof a.enabled=='boolean':a.type=='vehicle'?number(a.index,0,CT.length-1,true):a.type=='heal';
-if(!valid)throw new Error('Invalid command values. Use /help for ranges.');
+  TERM.open=false;TERM.busy=false;termInput.value='';termInput.disabled=false;termSend.disabled=false;termEl.classList.remove('open');Object.keys(K).forEach(k=>K[k]=false);
+  if(MD.m=='walk')try{const p=R.domElement.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}
 }
 function termParse(text){
-if(!text.startsWith('/'))return null;
-const words=text.slice(1).toLowerCase().replace(/^(\w+)\./,'$1 ').trim().split(/\s+/),command=words.shift(),flag=words[0]=='on'?true:words[0]=='off'?false:undefined;
-if(command=='teleport')return{type:'teleport',destination:words.join('').replace(/^mainisland$/,'city')};
-if(command=='heal'&&!words.length)return{type:'heal'};
-if(command=='weather'&&words.length==1)return{type:'weather',preset:words[0]};
-if(command=='time'&&words.length==1)return{type:'time',hour:Number(words[0])};
-if(command=='spawn'&&words.length>=1&&words.length<=3)return{type:'spawn',enemy:words[0],count:words[1]===undefined?1:Number(words[1]),distance:words[2]===undefined?12:Number(words[2])};
-if(command=='slay'&&words.length<=2)return{type:'slay',enemy:words[0]||'all',radius:words[1]===undefined?50:Number(words[1])};
-if(command=='autoslay'&&words.length>=1&&words.length<=2)return{type:'autoslay',enabled:flag,range:words[1]===undefined?ASW.range:Number(words[1])};
-if(['speed','fly'].includes(command)&&words.length==1)return{type:command,enabled:flag};
-if(command=='vehicle'&&words.length==1)return{type:'vehicle',index:Number(words[0])};
-throw new Error('Unknown command or syntax. Use /help, or type a plain-language request.');
+  if(!text.startsWith('/'))return null;
+  const words=text.slice(1).toLowerCase().replace(/^(\w+)\./,'$1 ').trim().split(/\s+/),command=words.shift(),flag=words[0]=='on'?true:words[0]=='off'?false:undefined;
+  if(command=='teleport')return{type:'teleport',destination:words.join('').replace(/^mainisland$/,'city')};
+  if(command=='heal'&&!words.length)return{type:'heal'};
+  if(command=='weather'&&words.length==1)return{type:'weather',preset:words[0]};
+  if(command=='time'&&words.length==1)return{type:'time',hour:Number(words[0])};
+  if(command=='spawn'&&words.length>=1&&words.length<=3)return{type:'spawn',enemy:words[0],count:words[1]===undefined?1:Number(words[1]),distance:words[2]===undefined?12:Number(words[2])};
+  if(command=='slay'&&words.length<=2)return{type:'slay',enemy:words[0]||'all',radius:words[1]===undefined?50:Number(words[1])};
+  if(command=='autoslay'&&words.length>=1&&words.length<=2)return{type:'autoslay',enabled:flag,range:words[1]===undefined?ASW.range:Number(words[1])};
+  if(['speed','fly'].includes(command)&&words.length==1)return{type:command,enabled:flag};
+  if(command=='vehicle'&&words.length==1)return{type:'vehicle',index:Number(words[0])};
+  throw new Error('Unknown /command. Use /help, or type plain text without / to use the World Architect.');
 }
 function termLandSpot(x,z,padding=.8,sea=false){
-for(let r=0;r<=20;r+=4)for(let i=0;i<(r?12:1);i++){const a=i*Math.PI/6,nx=x+Math.sin(a)*r,nz=z+Math.cos(a)*r,h=H(nx,nz);if(Math.hypot(nx,nz)>2180||!(sea?h<-2:h>0))continue;if(!sea&&[boxes,fbx].some(bs=>bs.some(([x0,x1,z0,z1,y1])=>nx>x0-padding&&nx<x1+padding&&nz>z0-padding&&nz<z1+padding&&h<(y1||GY+60))))continue;return[nx,nz,h]}
-throw new Error(sea?'No open water nearby for sharks.':'No clear landing area nearby.');
+  for(let r=0;r<=20;r+=4)for(let i=0;i<(r?12:1);i++){const a=i*Math.PI/6,nx=x+Math.sin(a)*r,nz=z+Math.cos(a)*r,h=H(nx,nz);if(Math.hypot(nx,nz)>2180||!(sea?h<-2:h>0))continue;if(!sea&&[boxes,fbx].some(bs=>bs.some(([x0,x1,z0,z1,y1])=>nx>x0-padding&&nx<x1+padding&&nz>z0-padding&&nz<z1+padding&&h<(y1||GY+60))))continue;return[nx,nz,h]}
+  throw new Error(sea?'No open water nearby for sharks.':'No clear landing area nearby.');
 }
 function termLeaveBoat(){if(!BOAT.on)return;BOAT.on=false;boatGroup.visible=false;boatHUD.style.display='none';dockPromptEl.style.display='none';pl.visible=MD.m=='walk';if(MD.m=='car'&&PC){PC.g.visible=true;PC.ctrl='pl'}}
 function termApply(a){
-if(RC.on&&['teleport','vehicle','speed','fly'].includes(a.type))throw new Error('Finish the current race before using this command.');
-if(BOAT.on&&['vehicle','speed','fly'].includes(a.type))throw new Error('Leave the boat before using this command.');
-const o=BOAT.on?BOAT:MD.m=='car'&&PC?PC:ps;
-if(a.type=='teleport'){
-let dest=a.destination;if(dest=='random'){const keys=Object.keys(termDestinations()).filter(k=>k!='random');dest=keys[Math.floor(Math.random()*keys.length)]}
-const d=termDestinations()[dest];if(!d)throw new Error('Unknown destination.');
-const p=termLandSpot(d[0],d[1],MD.m=='car'?3:.8),dx=p[0]-ps.x,dz=p[1]-ps.z;termLeaveBoat();if(MD.m=='menu')setMode('walk');
-if(MD.m=='car'&&PC){placeCar(PC,p[0],p[1],PC.h);PC.g.position.set(PC.x,PC.y,PC.z)}
-ps.x=p[0];ps.z=p[1];ps.y=p[2]+(MD.m=='car'?.5:0);ps.vy=0;pk=ps.y;inv=Math.max(inv,4);pl.position.set(ps.x,ps.y,ps.z);C.position.x+=dx;C.position.z+=dz;C.position.y=ps.y+5;C.lookAt(ps.x,ps.y+1.5,ps.z);setBeam();refreshMaps();return 'Teleported to '+dest+'.';
+  if(RC.on&&['teleport','vehicle','speed','fly'].includes(a.type))throw new Error('Finish the current race before using this command.');
+  if(BOAT.on&&['vehicle','speed','fly'].includes(a.type))throw new Error('Leave the boat before using this command.');
+  const o=BOAT.on?BOAT:MD.m=='car'&&PC?PC:ps;
+  if(a.type=='teleport'){
+    let dest=a.destination;if(dest=='random'){const keys=Object.keys(termDestinations()).filter(k=>k!='random');dest=keys[Math.floor(Math.random()*keys.length)]}
+    const d=termDestinations()[dest];if(!d)throw new Error('Unknown destination.');
+    const p=termLandSpot(d[0],d[1],MD.m=='car'?3:.8),dx=p[0]-ps.x,dz=p[1]-ps.z;termLeaveBoat();if(MD.m=='menu')setMode('walk');
+    if(MD.m=='car'&&PC){placeCar(PC,p[0],p[1],PC.h);PC.g.position.set(PC.x,PC.y,PC.z)}
+    ps.x=p[0];ps.z=p[1];ps.y=p[2]+(MD.m=='car'?.5:0);ps.vy=0;pk=ps.y;inv=Math.max(inv,4);pl.position.set(ps.x,ps.y,ps.z);C.position.x+=dx;C.position.z+=dz;C.position.y=ps.y+5;C.lookAt(ps.x,ps.y+1.5,ps.z);setBeam();refreshMaps();return 'Teleported to '+dest+'.';
+  }
+  if(a.type=='heal'){hp=hpM();hurt=0;FXE.style.opacity=0;hpb.style.width='100%';return 'Health restored: '+hp+'/'+hpM()+'.'}
+  if(a.type=='weather'){WEATHER=['clear','sunset','rain','aurora'].indexOf(a.preset);SKU.weather.value=WU.weather.value=WEATHER;env();return 'Weather: '+a.preset+'.'}
+  if(a.type=='time'){tod=((a.hour-6+24)%24)/24;env();return 'Time: '+String(Math.floor(a.hour)%24).padStart(2,'0')+':'+String(Math.floor(a.hour%1*60)).padStart(2,'0')+'.'}
+  if(a.type=='spawn'){
+    if(en.length+a.count>160)throw new Error('Enemy limit reached (160).');
+    const points=[];for(let i=0;i<a.count;i++){const angle=i/a.count*Math.PI*2;points.push(termLandSpot(o.x+Math.sin(angle)*a.distance,o.z+Math.cos(angle)*a.distance,2,a.enemy=='shark'))}
+    for(const p of points){spEnemy(a.enemy,p[0],p[1]);const e=en[en.length-1];e.y=a.enemy=='shark'?-1.3:p[2]+(e.k=='drone'?3.5:0);e.g.position.set(e.x,e.y,e.z)}return 'Spawned '+a.count+' '+a.enemy+(a.count>1?'s':'')+'.';
+  }
+  if(a.type=='slay'){let n=0;for(const e of en)if(!e.dead&&(a.enemy=='all'||e.k==a.enemy)&&Math.hypot(e.x-o.x,e.z-o.z)<=a.radius){e.hp=0;killEnemy(e);n++}return 'Slain '+n+' enemies within '+a.radius+' m.'}
+  if(a.type=='autoslay'){setAutoRange(a.range);if(ASW.on!=a.enabled)toggleAutoSlay();return 'Nova Pulse '+(ASW.on?'on':'off')+' / '+ASW.range+' m.'}
+  if(a.type=='speed'){if(SPD_MODE!=a.enabled)toggleSpd();return 'Speed mode '+(SPD_MODE?'on':'off')+'.'}
+  if(a.type=='fly'){if(FLY_MODE!=a.enabled)toggleFly();return 'Flight '+(FLY_MODE?'on':'off')+'.'}
+  if(a.type=='vehicle'){const p=termLandSpot(o.x+5,o.z,3);swapCar(a.index);placeCar(PC,p[0],p[1],PC.h);PC.g.position.set(PC.x,PC.y,PC.z);setMode('car',1);PN.style.display='none';return 'Driving '+PC.d.n+'.'}
 }
-if(a.type=='heal'){hp=hpM();hurt=0;FXE.style.opacity=0;hpb.style.width='100%';return 'Health restored: '+hp+'/'+hpM()+'.'}
-if(a.type=='weather'){WEATHER=['clear','sunset','rain','aurora'].indexOf(a.preset);SKU.weather.value=WU.weather.value=WEATHER;env();return 'Weather: '+a.preset+'.'}
-if(a.type=='time'){tod=((a.hour-6+24)%24)/24;env();return 'Time: '+String(Math.floor(a.hour)%24).padStart(2,'0')+':'+String(Math.floor(a.hour%1*60)).padStart(2,'0')+'.'}
-if(a.type=='spawn'){
-if(en.length+a.count>160)throw new Error('Enemy limit reached (160).');
-const points=[];for(let i=0;i<a.count;i++){const angle=i/a.count*Math.PI*2;points.push(termLandSpot(o.x+Math.sin(angle)*a.distance,o.z+Math.cos(angle)*a.distance,2,a.enemy=='shark'))}
-for(const p of points){spEnemy(a.enemy,p[0],p[1]);const e=en[en.length-1];e.y=a.enemy=='shark'?-1.3:p[2]+(a.enemy=='drone'?3.5:0);e.g.position.set(e.x,e.y,e.z)}return 'Spawned '+a.count+' '+a.enemy+(a.count>1?'s':'')+'.';
-}
-if(a.type=='slay'){let n=0;for(const e of en)if(!e.dead&&(a.enemy=='all'||e.k==a.enemy)&&Math.hypot(e.x-o.x,e.z-o.z)<=a.radius){e.hp=0;killEnemy(e);n++}return 'Slain '+n+' enemies within '+a.radius+' m.'}
-if(a.type=='autoslay'){setAutoRange(a.range);if(ASW.on!=a.enabled)toggleAutoSlay();return 'Nova Pulse '+(ASW.on?'on':'off')+' / '+ASW.range+' m.'}
-if(a.type=='speed'){if(SPD_MODE!=a.enabled)toggleSpd();return 'Speed mode '+(SPD_MODE?'on':'off')+'.'}
-if(a.type=='fly'){if(FLY_MODE!=a.enabled)toggleFly();return 'Flight '+(FLY_MODE?'on':'off')+'.'}
-if(a.type=='vehicle'){const p=termLandSpot(o.x+5,o.z,3);swapCar(a.index);placeCar(PC,p[0],p[1],PC.h);PC.g.position.set(PC.x,PC.y,PC.z);setMode('car',1);PN.style.display='none';return 'Driving '+PC.d.n+'.'}
-}
-function termHelp(){termPrint('/teleport.island3       Travel to an island or named location\n/teleport.random       Teleport to a random destination\n/teleport city          city, spawn, waterfall, facility, monolith, summit\n                       embercrest, frostholm, verdania, sandrift\n/heal                  Restore health\n/weather rain          clear / sunset / rain / aurora\n/time 12               Hour from 0 to 24\n/spawn wolf 3 12        Enemy, count 1-10, distance 5-80 m\n/slay all 50            Enemy type or all, radius 5-150 m\n/autoslay on 25         on / off, range 5-100 m\n/speed on   /fly on     on / off\n/vehicle 0             Choose car 0-5\n/status   /clear       Status or clear terminal\n/connect  /disconnect  Set or clear your Gemini API key\n\nOr type natural language: "teleport.random", "make it midnight and rain"\nGemini processes natural-language prompts and returns supported game actions.','muted')}
+function termHelp(){termPrint('WORLD ARCHITECT: Type anything (e.g. "make a giant glowing pyramid above the city")\n/resetworld            Remove all AI-built objects & restore normal physics\n/teleport.random       Teleport to a random destination\n/heal                  Restore health\n/weather rain          clear / sunset / rain / aurora\n/time 12               Hour from 0 to 24\n/spawn wolf 3 12       Enemy, count 1-10, distance 5-80 m\n/slay all 50           Enemy type or all, radius 5-150 m\n/speed on  /fly on     on / off\n/vehicle 0             Choose car 0-5\n/status    /clear      Status or clear terminal','muted')}
 async function termSubmit(){
-if(TERM.busy)return;const raw=termInput.value.trim();if(!raw)return;termInput.value='';
-if(!TERM.secret&&(/^\/connect\s+\S/i.test(raw)||/^AIza[A-Za-z0-9_-]{20,}$/.test(raw))){termPrint('Use /connect, then enter the key at the masked prompt.','error');return}
-const secret=TERM.secret;
-if(!secret){TERM.history.push(raw);if(TERM.history.length>50)TERM.history.shift();TERM.cursor=TERM.history.length;TERM.draft='';termPrint('> '+raw,'command');
-if(raw.toLowerCase()=='/clear'){termLog.replaceChildren();return}
-if(raw.toLowerCase()=='/help'){termHelp();return}
-if(raw.toLowerCase()=='/connect'){TERM.secret=true;termInput.type='password';termInput.maxLength=200;$('term-prompt').textContent='key>';termPrint('Enter your Gemini API key. It is stored locally in this browser (localStorage). Esc cancels.','muted');termInput.focus();return}
-}
-TERM.busy=true;termInput.disabled=true;termSend.disabled=true;const id=++TERM.seq,controller=new AbortController();TERM.controller=controller;const timeout=setTimeout(()=>controller.abort(),30000);
-try{
-if(secret){TERM.key=raw;localStorage.setItem('novaverse_gemini_key',raw);termKeyRefresh();if(id!=TERM.seq)return;TERM.secret=false;termInput.type='text';termInput.maxLength=1000;$('term-prompt').textContent='>';termPrint('Gemini key saved locally. Natural-language requests are ready.');return}
-if(raw.toLowerCase()=='/disconnect'){TERM.key='';localStorage.removeItem('novaverse_gemini_key');if(id==TERM.seq)termPrint('Gemini key cleared from local browser storage.');return}
-if(raw.toLowerCase()=='/status'){const o=BOAT.on?BOAT:MD.m=='car'&&PC?PC:ps;termPrint('Position '+Math.round(o.x)+', '+Math.round(o.z)+' / HP '+Math.ceil(hp)+'/'+hpM()+' / '+en.filter(e=>!e.dead).length+' enemies');if(id==TERM.seq)termPrint(termGeminiKey()?'Gemini: ready ('+TERM_GEMINI_MODEL+').':'Gemini: not configured. Use /connect or fill TERM_GEMINI_KEY in index.html.');return}
-const direct=termParse(raw);let plan;
-if(direct)plan={actions:[direct],message:''};
-else plan=await termGemini(raw,controller.signal);
-if(id!=TERM.seq||!TERM.open)return;
-if(!plan||!Array.isArray(plan.actions)||plan.actions.length>5||typeof plan.message!='string'||plan.message.length>300)throw new Error('Invalid action plan. No changes applied.');
-plan.actions.forEach(termValidate);
-let applied=0;try{for(const a of plan.actions){termPrint(termApply(a));applied++}}catch(e){throw new Error((applied?applied+' action(s) completed. ':'')+e.message)}
-if(!plan.actions.length)termPrint(plan.message||'No action requested.');refreshMaps();R.render(S,C);
-}catch(e){if(id==TERM.seq)termPrint(e.message,'error')}
-finally{clearTimeout(timeout);if(id==TERM.seq){TERM.busy=false;TERM.controller=null;termInput.disabled=false;termSend.disabled=false;if(TERM.open)termInput.focus()}}
+  if(TERM.busy)return;const raw=termInput.value.trim();if(!raw)return;termInput.value='';
+  TERM.history.push(raw);if(TERM.history.length>50)TERM.history.shift();TERM.cursor=TERM.history.length;TERM.draft='';termPrint('> '+raw,'command');
+  const lower=raw.toLowerCase();
+  if(lower=='/clear'){termLog.replaceChildren();return}
+  if(lower=='/help'){termHelp();return}
+  if(lower=='/resetworld'||lower=='/clearworld'){ARCH.reset();termPrint('Cleared all AI-built objects and restored normal physics.');return}
+  if(lower=='/status'){const o=BOAT.on?BOAT:MD.m=='car'&&PC?PC:ps;termPrint('Position '+Math.round(o.x)+', '+Math.round(o.z)+' / HP '+Math.ceil(hp)+'/'+hpM()+' / Architect active');return}
+  if(raw.startsWith('/')&&!/^\/(build|arch|chaos|create|mutate)\b/i.test(raw)){
+    try{const a=termParse(raw);termPrint(termApply(a));refreshMaps();R.render(S,C)}catch(e){termPrint(e.message,'error')}
+    return;
+  }
+  const prompt=raw.replace(/^\/(build|arch|chaos|create|mutate)\s*/i,'').replace(/^!\s*/,'').trim();
+  if(!prompt)return;
+  TERM.busy=true;termInput.disabled=true;termSend.disabled=true;termPrint('Architect AI is generating live 3D code...','muted');
+  try{
+    const o=BOAT.on?BOAT:MD.m=='car'&&PC?PC:ps;
+    const heading=(MD.m=='car'&&PC)?PC.h:(ps.yaw+Math.PI);
+    const res=await fetch(ARCHITECT_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,mode:BOAT.on?'boat':MD.m,x:Math.round(o.x),y:Math.round(o.y||0),z:Math.round(o.z),h:Number(heading.toFixed(2)),fx:Number(Math.sin(heading).toFixed(3)),fz:Number(Math.cos(heading).toFixed(3))})});
+    const rawJson=await res.json().catch(()=>({}));
+    const data=Array.isArray(rawJson)?rawJson[0]:rawJson;
+    let code=(data.text||data.output||data.code||'').trim().replace(/^```(?:javascript|js)?\s*/i,'').replace(/\s*```$/i,'').trim();
+    if(!code)throw new Error('Architect returned empty code.');
+    const run=new Function('S','T','H','GH','SF','spEnemy','cars','PC','ps','WU','ARCH','msg',code);
+    run(S,T,H,GH,SF,spEnemy,cars,PC,ps,WU,ARCH,msg);
+    termPrint('✅ Executed live in Novaverse! Type /resetworld anytime to undo.');
+    R.render(S,C);
+  }catch(e){termPrint('Architect error: '+e.message,'error')}
+  finally{TERM.busy=false;termInput.disabled=false;termSend.disabled=false;if(TERM.open)termInput.focus()}
 }
 $('tb-terminal').onclick=()=>terminalOpen();$('term-close').onclick=terminalClose;$('term-form').onsubmit=e=>{e.preventDefault();termSubmit()};
-if(termKeySave)termKeySave.onclick=()=>{termSaveKey(termKeyInput.value)};
-if(termKeyInput)termKeyInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();termSaveKey(termKeyInput.value)}});
 termEl.addEventListener('wheel',e=>e.stopPropagation());
 addEventListener('keydown',e=>{
-if(!TERM.open){if(e.code=='Backquote'&&ov.style.display=='none'){e.preventDefault();e.stopImmediatePropagation();terminalOpen()}else if(e.code=='Slash'&&!e.target.matches('input,textarea,select')&&ov.style.display=='none'){e.preventDefault();e.stopImmediatePropagation();terminalOpen('/')}return}
-e.stopImmediatePropagation();
-if(e.code=='Escape'||e.code=='Backquote'){e.preventDefault();terminalClose();return}
-if((e.ctrlKey||e.metaKey)&&e.code=='KeyL'){e.preventDefault();termLog.replaceChildren();return}
-if(e.code=='Enter'){e.preventDefault();if(!e.repeat)termSubmit();return}
-if(e.code=='Tab'){e.preventDefault();if(!TERM.secret){const text=termInput.value.toLowerCase(),matches=termCompletions.filter(s=>s.startsWith(text));if(matches.length==1)termInput.value=matches[0];else if(matches.length)termPrint(matches.join('   '),'muted')}termInput.focus();return}
-if(!TERM.secret&&!TERM.busy&&(e.code=='ArrowUp'||e.code=='ArrowDown')){e.preventDefault();if(TERM.cursor==TERM.history.length)TERM.draft=termInput.value;TERM.cursor=Math.max(0,Math.min(TERM.history.length,TERM.cursor+(e.code=='ArrowUp'?-1:1)));termInput.value=TERM.cursor==TERM.history.length?TERM.draft:TERM.history[TERM.cursor]}
+  if(!TERM.open){if(e.code=='Backquote'&&ov.style.display=='none'){e.preventDefault();e.stopImmediatePropagation();terminalOpen()}else if(e.code=='Slash'&&!e.target.matches('input,textarea,select')&&ov.style.display=='none'){e.preventDefault();e.stopImmediatePropagation();terminalOpen('/')}return}
+  e.stopImmediatePropagation();
+  if(e.code=='Escape'||e.code=='Backquote'){e.preventDefault();terminalClose();return}
+  if((e.ctrlKey||e.metaKey)&&e.code=='KeyL'){e.preventDefault();termLog.replaceChildren();return}
+  if(e.code=='Enter'){e.preventDefault();if(!e.repeat)termSubmit();return}
+  if(e.code=='Tab'){e.preventDefault();const text=termInput.value.toLowerCase(),matches=termCompletions.filter(s=>s.startsWith(text));if(matches.length==1)termInput.value=matches[0];else if(matches.length)termPrint(matches.join('   '),'muted');termInput.focus();return}
+  if(!TERM.busy&&(e.code=='ArrowUp'||e.code=='ArrowDown')){e.preventDefault();if(TERM.cursor==TERM.history.length)TERM.draft=termInput.value;TERM.cursor=Math.max(0,Math.min(TERM.history.length,TERM.cursor+(e.code=='ArrowUp'?-1:1)));termInput.value=TERM.cursor==TERM.history.length?TERM.draft:TERM.history[TERM.cursor]}
 },true);
 addEventListener('keyup',e=>{if(TERM.open){K[e.code]=false;e.stopImmediatePropagation()}},true);
+
 
 
 const MPNET={token:localStorage.getItem('novaverse_mp_token')||'',user:null,players:new Map(),group:null,ready:false,ws:null,wsTimer:null,lastSend:0};
